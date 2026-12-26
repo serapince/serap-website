@@ -2,8 +2,8 @@ import * as sync from './sync.js';
 
 // The project's address and publishable key. The key is meant to be public: the database only answers
 // to the code in an invite link. Never put the secret (service) key here.
-const SERVER = '';
-const KEY = '';
+const SERVER = 'https://aafgiopttqghknwwldyn.supabase.co';
+const KEY = 'sb_publishable_pOkgJ7tAn61Bpuz8FiWfqQ_ILYhuEZ2';
 
 const AVATARS = ['🐢', '🦊', '🍋', '🌊', '🎒', '🐙', '🌸', '🌻'];
 const CATEGORIES = { stay: 'Stay', activity: 'Things to do', food: 'Food', date: 'Dates' };
