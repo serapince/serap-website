@@ -47,3 +47,6 @@ nav button[aria-current=page] { background: #fff; color: var(--lagoon); }
 .row b { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .foot { margin-top: auto; padding-top: 28px; font-size: 14px; text-align: center; }
 @media (prefers-reduced-motion: no-preference) { .card { transition: transform .18s ease-out; } .card.drag { transition: none; } }
+a.button { display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 16px; padding: 0 18px;
+  font-weight: 600; text-decoration: none; background: var(--sand); color: var(--ink); }
+a.button.main { background: var(--lagoon); color: #fff; }
