@@ -143,27 +143,112 @@ function openInApp() {
   return el('p', { className: 'foot' }, el('a', { href: `tripbunch://join#${invite}` }, 'Open in the Tripbunch app'));
 }
 
+const PLURAL = { stay: 'stays', activity: 'things to do', food: 'food spots', date: 'dates' };
+const PICKS_ONE = new Set(['stay', 'date']);
+const safeURL = text => /^https:\/\//i.test(text ?? '') ? text : null;
+const host = link => { try { return new URL(link).hostname.replace(/^www\./, ''); } catch { return 'Link'; } };
+
+/** The card's photo, or its category colour when there is none or it doesn't load. */
+function cardArt(card, credit = true) {
+  const art = el('div', { className: `art ${card.category}` });
+  const src = safeURL(card.image?.url);
+  if (src) {
+    const img = el('img', { src, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', onerror: () => img.remove() });
+    art.append(img);
+    if (credit && card.image.credit) {
+      const source = safeURL(card.image.source);
+      art.append(source ? el('a', { className: 'credit', href: source, target: '_blank', rel: 'noopener noreferrer' }, `Photo: ${card.image.credit}`)
+        : el('span', { className: 'credit' }, `Photo: ${card.image.credit}`));
+    }
+  }
+  return art;
+}
+
+function cardView(trip, card, me) {
+  const by = card.suggestedBy === 'bunchy' ? null : trip.members.find(m => m.id === card.suggestedBy);
+  const who = card.suggestedBy === 'bunchy' ? 'Bunchy' : by?.id === me.id ? 'You' : by?.name ?? 'Someone';
+  const swiped = trip.votes.filter(v => v.cardID === card.id).length, voters = trip.members.filter(m => !m.isGuest).length;
+  const link = safeURL(card.link) ?? (/^http:\/\//i.test(card.link ?? '') ? card.link : null);
+  return el('article', { className: 'card' },
+    cardArt(card), el('span', { className: 'tag' }, CATEGORIES[card.category] ?? 'Idea'),
+    el('div', { className: 'body' },
+      el('div', { className: 'big' }, card.title),
+      card.note && el('p', { className: 'note' }, card.note),
+      (card.area || card.price || link) && el('div', { className: 'facts' },
+        card.area && el('span', {}, `📍 ${card.area}`), card.price && el('span', {}, `💶 ${card.price}`),
+        link && el('a', { href: link, target: '_blank', rel: 'noopener noreferrer' }, `🔗 ${host(link)}`)),
+      el('div', { className: 'by' }, el('span', {}, `${by?.emoji ?? '☁️'} ${who} suggested`), voters > 1 && el('span', {}, `${swiped} of ${voters} swiped`))));
+}
+
 function voteTab(trip, me) {
   const card = sync.deck(trip, me.id)[0];
   const cast = vote => {
+    if (!card) return;
     lastVote = `${me.id}_${card.id}`;
     change(() => sync.put(store, 'vote', lastVote, { member: me.id, cardID: card.id, vote, weight: sync.voteWeight(me, card) }));
   };
   const undo = () => { const id = lastVote; lastVote = null; change(() => sync.remove(store, 'vote', id)); };
-  const matches = Object.keys(CATEGORIES).map(id => sync.match(trip, id)).filter(Boolean);
+  const rounds = Object.keys(CATEGORIES).map(id => sync.finalRound(trip, id)).filter(Boolean);
+  const matches = Object.keys(CATEGORIES).filter(id => !rounds.some(r => r.category === id)).map(id => sync.match(trip, id)).filter(Boolean);
+  const voteButton = (className, vote, label) => el('button', { className, disabled: !card, onclick: () => cast(vote) }, label);
   return el('section', {},
-    card ? [swipeable(el('article', { className: 'card' },
-        el('span', { className: 'tag' }, CATEGORIES[card.category] ?? 'Idea'), el('div', { className: 'big' }, card.title),
-        card.note && el('p', {}, card.note),
-        /^https?:\/\//i.test(card.link ?? '') && el('a', { href: card.link, target: '_blank', rel: 'noopener noreferrer' }, 'Open link')), cast),
-      el('div', { className: 'votes' },
-        el('button', { className: 'no', onclick: () => cast('no') }, 'No'), el('button', { className: 'yes', onclick: () => cast('yes') }, 'Yes'),
-        el('button', { onclick: () => cast('dontMind') }, 'I don’t mind'), el('button', { className: 'love', onclick: () => cast('superLike') }, 'Love it'))]
-      : el('div', { className: 'center' }, puff('happy'), el('div', { className: 'big' }, 'You’ve voted on everything'), el('p', {}, 'Suggest something and it joins everyone’s deck.')),
-    lastVote && el('button', { className: 'link', onclick: undo }, 'Undo last vote'),
-    matches.length > 0 && [el('h2', {}, 'The squad agrees'), matches.map(m => el('div', { className: 'row' },
-      el('div', {}, m.card.title, el('small', {}, CATEGORIES[m.card.category])), el('b', {}, `${m.yes} yes`)))],
+    // The card area keeps one size, so the buttons under it never move.
+    el('div', { className: 'deck' }, card ? swipeable(cardView(trip, card, me), cast)
+      : el('div', { className: 'card empty' }, puff('happy'), el('div', { className: 'big' }, 'You’ve voted on everything'), el('p', {}, 'Suggest something and it joins everyone’s deck.'))),
+    el('div', { className: 'votes' },
+      voteButton('no', 'no', 'No'), voteButton('yes', 'yes', 'Yes'),
+      voteButton('', 'dontMind', 'I don’t mind'), voteButton('love', 'superLike', 'Love it')),
+    el('button', { className: 'link', disabled: !lastVote, onclick: undo }, 'Undo last vote'),
+    rounds.length > 0 && [el('h2', {}, 'Final round'), rounds.map(round => finalRoundView(trip, me, round))],
+    matches.length > 0 && [el('h2', {}, 'The squad agrees'), matches.map(m => matchRow(m, `${m.yes} yes`))],
     suggestForm(me));
+}
+
+function matchRow(result, detail, medal = '') {
+  return el('div', { className: 'row' }, el('div', { className: 'thumb' }, cardArt(result.card, false)),
+    el('div', { style: 'flex:1' }, `${medal}${result.card.title}`, el('small', {}, detail)),
+    safeURL(result.card.link) && el('a', { href: result.card.link, target: '_blank', rel: 'noopener noreferrer' }, 'Open'));
+}
+
+/** Several liked cards: rank them by tapping in order. Most of the squad ranking decides it. */
+function finalRoundView(trip, me, round) {
+  const mine = sync.ranking(trip, me.id, round.category);
+  const voters = trip.members.filter(m => !m.isGuest).length;
+  const redo = mine && round.places.some(p => !mine.order.includes(p.result.card.id));
+  const picksOne = PICKS_ONE.has(round.category);
+  const ranker = foldedForm(redo ? 'A new one made it. Rank again' : mine ? 'Change my order' : 'Rank them', close => {
+    const ids = round.places.map(p => p.result.card.id);
+    let order = (mine?.order ?? []).filter(id => ids.includes(id));
+    const list = el('div', { className: 'rank' });
+    const draw = () => list.replaceChildren(...round.places.map(({ result }) => {
+      const at = order.indexOf(result.card.id);
+      return el('button', { type: 'button', className: at >= 0 ? 'on' : '', ariaPressed: String(at >= 0), onclick: () => {
+        if (at >= 0) order.splice(at, 1);
+        else {
+          order.push(result.card.id);
+          const left = ids.filter(id => !order.includes(id));
+          if (left.length === 1) order.push(left[0]);
+        }
+        draw();
+      } }, el('b', {}, at >= 0 ? String(at + 1) : ''), el('div', { className: 'thumb' }, cardArt(result.card, false)), el('span', {}, result.card.title));
+    }));
+    draw();
+    return el('form', { onsubmit: event => {
+      event.preventDefault();
+      if (!order.length) return;
+      close();
+      change(current => sync.rank(store, current, me.id, round.category, order));
+    } }, el('p', {}, picksOne ? 'Tap your favourite first.' : 'Tap them in the order you’d do them.'), list,
+      el('div', { className: 'stack' }, el('button', { className: 'main' }, 'Save my order'), el('button', { type: 'button', className: 'link', onclick: close }, 'Cancel')));
+  });
+  if (round.decided) {
+    const top = round.places.slice(0, picksOne ? 1 : 3);
+    return el('div', {}, top.map((p, i) => matchRow(p.result, `${p.points} points from ${round.rankedBy.length} rankings`, picksOne ? '🏆 ' : ['🥇 ', '🥈 ', '🥉 '][i])),
+      (!mine || redo) && ranker);
+  }
+  return el('div', { className: 'final' },
+    el('b', {}, `The squad liked ${round.places.length} ${PLURAL[round.category]}. ${picksOne ? 'Which one should it be?' : 'Which first, if there’s no time for all?'}`),
+    el('p', {}, `${round.rankedBy.length} of ${voters} ranked. It’s picked once most of you have.`), ranker);
 }
 
 /** Drag right for yes, left for no. The buttons do the same. */
@@ -205,14 +290,20 @@ function suggestForm(me) {
     const title = el('input', { maxLength: 80, required: true });
     const category = el('select', {}, Object.entries(CATEGORIES).map(([id, name]) => el('option', { value: id }, name)));
     category.value = 'activity';
+    const area = el('input', { maxLength: 60, placeholder: 'Like Alfama, or 20 min by train' });
+    const price = el('input', { maxLength: 40, placeholder: 'Like €90 a night, or Free' });
     return el('form', { onsubmit: event => {
       event.preventDefault();
       const text = title.value.trim();
       if (!text) return;
       close();
       const id = sync.newID();
-      change(() => sync.put(store, 'card', id, { id, title: text, note: '', category: category.value, suggestedBy: me.id, addedAt: sync.now() }));
+      const card = { id, title: text, note: '', category: category.value, suggestedBy: me.id, addedAt: sync.now() };
+      if (area.value.trim()) card.area = area.value.trim();
+      if (price.value.trim()) card.price = price.value.trim();
+      change(() => sync.put(store, 'card', id, card));
     } }, el('label', { className: 'field' }, 'What’s the idea?', title), el('label', { className: 'field' }, 'Kind', category),
+      el('label', { className: 'field' }, 'Where (optional)', area), el('label', { className: 'field' }, 'Price (optional)', price),
       el('div', { className: 'stack' }, el('button', { className: 'main' }, 'Add to the deck'), el('button', { type: 'button', className: 'link', onclick: close }, 'Cancel')));
   });
 }
