@@ -72,7 +72,7 @@ export function readTrip(store) {
     return 0;
   };
   return { ...meta, members: all('member').sort(by('joinedAt', 'id')), cards: all('card').sort(by('addedAt', 'id')),
-    votes: all('vote'), expenses: all('expense').sort(by('date', 'id')), payments: all('payment').sort(by('id')) };
+    votes: all('vote'), rankings: all('rank'), expenses: all('expense').sort(by('date', 'id')), payments: all('payment').sort(by('id')) };
 }
 
 // Voting
@@ -84,15 +84,55 @@ export const deck = (trip, me) => {
   return trip.cards.filter(c => !voted.has(c.id));
 };
 
-export function match(trip, category) {
-  const voters = trip.members.filter(m => !m.isGuest).length;
+const voterCount = trip => trip.members.filter(m => !m.isGuest).length;
+
+/** Cards most of the squad swiped on with at least one yes, best swipe score first. */
+function candidates(trip, category) {
+  const voters = voterCount(trip);
   return trip.cards.filter(c => c.category === category).map(card => {
     const cast = trip.votes.filter(v => v.cardID === card.id);
     return { card, cast: cast.length, loves: cast.filter(v => v.vote === 'superLike').length,
       yes: cast.filter(v => v.vote === 'yes' || v.vote === 'superLike').length,
       score: cast.reduce((sum, v) => sum + (POINTS[v.vote] ?? 0) * v.weight, 0) };
   }).filter(r => r.cast * 2 > voters && r.yes > 0)
-    .sort((a, b) => b.score - a.score || b.loves - a.loves || a.card.addedAt - b.card.addedAt)[0] ?? null;
+    .sort((a, b) => b.score - a.score || b.loves - a.loves || a.card.addedAt - b.card.addedAt || (a.card.id < b.card.id ? -1 : 1));
+}
+
+export const MAX_FINALISTS = 5;
+
+/** When two or more cards were liked by at least half of their voters, the squad ranks them. Null otherwise. */
+export function finalRound(trip, category) {
+  const finalists = candidates(trip, category).filter(r => r.yes * 2 >= r.cast).slice(0, MAX_FINALISTS);
+  if (finalists.length < 2) return null;
+  const ids = new Set(finalists.map(r => r.card.id));
+  const counted = trip.rankings.filter(r => r.category === category && Array.isArray(r.order) && r.order.some(id => ids.has(id)));
+  const points = new Map(), firsts = new Map();
+  for (const ranking of counted) {
+    const order = ranking.order.filter(id => ids.has(id));
+    order.forEach((id, i) => points.set(id, (points.get(id) ?? 0) + finalists.length - i));
+    if (order.length) firsts.set(order[0], (firsts.get(order[0]) ?? 0) + 1);
+  }
+  const places = finalists.map((result, i) => ({ result, i, points: points.get(result.card.id) ?? 0, firsts: firsts.get(result.card.id) ?? 0 }))
+    .sort((a, b) => b.points - a.points || b.firsts - a.firsts || a.i - b.i);
+  const rankedBy = counted.map(r => r.member);
+  return { category, places, rankedBy, decided: rankedBy.length * 2 > voterCount(trip) };
+}
+
+export function match(trip, category) {
+  const round = finalRound(trip, category);
+  if (round) return round.decided ? round.places[0].result : null;
+  return candidates(trip, category)[0] ?? null;
+}
+
+export const ranking = (trip, member, category) => trip.rankings.find(r => r.member === member && r.category === category);
+
+/** Saves or replaces a member's order (the app's VotingBoard.rank). */
+export function rank(store, trip, member, category, order) {
+  const known = new Set(trip.cards.filter(c => c.category === category).map(c => c.id));
+  const clean = [...new Set(order)].filter(id => known.has(id));
+  const id = `${member}_${category}`;
+  if (!clean.length) return remove(store, 'rank', id);
+  put(store, 'rank', id, { member, category, order: clean, rankedAt: now() });
 }
 
 // Costs, in cents
