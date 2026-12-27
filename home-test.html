@@ -2360,7 +2360,7 @@ const paintBack = () => {
   $('#pcMsgOut').textContent = st.m;
   $('#pcSignOut').textContent = st.n ? `${st.n}${st.f ? ', ' + st.f : ''}` : '';
   $('#pcStamp').innerHTML = `<div><b>${d.emoji}</b>${d.code.length === 2 ? d.code : '✳'}</div>`;
-  $('#pcPost').innerHTML = `${(st.f || 'ON THE ROAD').toUpperCase().slice(0,18)}<br>✳<br>${new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}).toUpperCase()}`;
+  $('#pcPost').replaceChildren((st.f || 'ON THE ROAD').toUpperCase().slice(0,18), document.createElement('br'), '✳', document.createElement('br'), new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}).toUpperCase()); // text only: the town can come from a link
 };
 const paint = () => { drawFront(cv, des()); document.querySelectorAll('#pcDesigns button').forEach(b => b.classList.toggle('on', b.dataset.d === st.d)); paintStk(); paintBack(); };
 
