@@ -177,7 +177,7 @@ function cardView(trip, card, me) {
       (card.area || card.price || link) && el('div', { className: 'facts' },
         card.area && el('span', {}, `📍 ${card.area}`), card.price && el('span', {}, `💶 ${card.price}`),
         link && el('a', { href: link, target: '_blank', rel: 'noopener noreferrer' }, `🔗 ${host(link)}`)),
-      el('div', { className: 'by' }, el('span', {}, `${by?.emoji ?? '☁️'} ${who} suggested`), voters > 1 && el('span', {}, `${swiped} of ${voters} swiped`))));
+      el('div', { className: 'by' }, el('span', {}, card.suggestedBy === 'bunchy' ? '☁️ Bunchy’s local pick' : `${by?.emoji ?? '☁️'} ${who} suggested`), voters > 1 && el('span', {}, `${swiped} of ${voters} swiped`))));
 }
 
 function voteTab(trip, me) {

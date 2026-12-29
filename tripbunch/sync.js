@@ -79,9 +79,13 @@ export function readTrip(store) {
 
 const POINTS = { yes: 1, superLike: 2, dontMind: 0.5, no: 0 };
 export const voteWeight = (member, card) => member?.role === 'foodHunter' && card.category === 'food' ? 2 : 1;
+// Where to sleep comes first, then what to do, then where to eat (the app's CardCategory.deckOrder).
+const DECK_ORDER = { stay: 0, activity: 1, food: 2, date: 3 };
 export const deck = (trip, me) => {
   const voted = new Set(trip.votes.filter(v => v.member === me).map(v => v.cardID));
-  return trip.cards.filter(c => !voted.has(c.id));
+  return trip.cards.map((card, i) => ({ card, i })).filter(({ card }) => !voted.has(card.id))
+    .sort((a, b) => (DECK_ORDER[a.card.category] ?? 9) - (DECK_ORDER[b.card.category] ?? 9) || a.i - b.i)
+    .map(({ card }) => card);
 };
 
 const voterCount = trip => trip.members.filter(m => !m.isGuest).length;
